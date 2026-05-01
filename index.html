@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stock Price Alert</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #0e0f13;
+    color: #e8e8ea;
+    font: 16px/1.4 -apple-system, system-ui, Segoe UI, Roboto, sans-serif;
+    display: grid; place-items: center;
+    padding: 24px;
+  }
+  .card {
+    width: 100%; max-width: 420px;
+    background: #16181f;
+    border: 1px solid #262934;
+    border-radius: 14px;
+    padding: 22px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.4);
+  }
+  h1 { font-size: 18px; margin: 0 0 16px; letter-spacing: .3px; }
+  label { display: block; font-size: 12px; color: #98a0b3; margin: 12px 0 6px; }
+  input, select, button {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #2c3142;
+    background: #0f1117;
+    color: #e8e8ea;
+    font-size: 15px;
+  }
+  input:focus, select:focus { outline: 2px solid #4a7dff; border-color: transparent; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button {
+    margin-top: 16px;
+    cursor: pointer;
+    background: #4a7dff;
+    border-color: #4a7dff;
+    font-weight: 600;
+  }
+  button.stop { background: #d6453a; border-color: #d6453a; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .price {
+    margin-top: 18px;
+    padding: 16px;
+    border-radius: 10px;
+    background: #0f1117;
+    border: 1px solid #262934;
+    text-align: center;
+  }
+  .price .sym { font-size: 13px; color: #98a0b3; letter-spacing: .5px; }
+  .price .val { font-size: 34px; font-weight: 700; margin: 4px 0 2px; }
+  .price .meta { font-size: 12px; color: #98a0b3; }
+  .price .err { color: #ff8b80; font-size: 13px; }
+  .muted { font-size: 12px; color: #6b7385; margin-top: 12px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Stock Price Alert</h1>
+
+  <div class="row">
+    <div>
+      <label for="ticker">Ticker</label>
+      <input id="ticker" type="text" value="AAPL" autocomplete="off" spellcheck="false">
+    </div>
+    <div>
+      <label for="interval">Interval</label>
+      <select id="interval">
+        <option value="30">30 seconds</option>
+        <option value="60" selected>1 minute</option>
+        <option value="300">5 minutes</option>
+        <option value="900">15 minutes</option>
+      </select>
+    </div>
+  </div>
+
+  <button id="toggle">Start</button>
+
+  <div class="price">
+    <div class="sym" id="sym">—</div>
+    <div class="val" id="val">—</div>
+    <div class="meta" id="meta">Press Start to begin</div>
+  </div>
+
+  <div class="muted">Speaks the price at each interval. Keep tab open.</div>
+</div>
+
+<script>
+(() => {
+  const $ticker = document.getElementById('ticker');
+  const $interval = document.getElementById('interval');
+  const $toggle = document.getElementById('toggle');
+  const $sym = document.getElementById('sym');
+  const $val = document.getElementById('val');
+  const $meta = document.getElementById('meta');
+
+  let timer = null;
+  let running = false;
+
+  // Yahoo Finance via a public CORS proxy (no API key).
+  // If allorigins ever goes down, swap PROXY for another CORS proxy.
+  const PROXY = 'https://api.allorigins.win/raw?url=';
+  const yahooUrl = (sym) =>
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1m&range=1d`;
+
+  async function fetchPrice(sym) {
+    const url = PROXY + encodeURIComponent(yahooUrl(sym));
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    const result = j?.chart?.result?.[0];
+    if (!result) throw new Error('Symbol not found');
+    const price = result.meta?.regularMarketPrice;
+    const currency = result.meta?.currency || 'USD';
+    if (typeof price !== 'number') throw new Error('No price');
+    return { price, currency };
+  }
+
+  function speak(text) {
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0;
+      window.speechSynthesis.speak(u);
+    } catch (_) {}
+  }
+
+  function fmt(n) {
+    return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function speakPrice(sym, price) {
+    const dollars = Math.floor(price);
+    const cents = Math.round((price - dollars) * 100);
+    const letters = sym.toUpperCase().split('').join(' ');
+    const centsPart = cents === 0 ? '' : ` and ${cents} cent${cents === 1 ? '' : 's'}`;
+    speak(`${letters} is ${dollars} dollar${dollars === 1 ? '' : 's'}${centsPart}`);
+  }
+
+  async function tick() {
+    const sym = $ticker.value.trim().toUpperCase();
+    if (!sym) return;
+    $sym.textContent = sym;
+    try {
+      const { price } = await fetchPrice(sym);
+      $val.textContent = '$' + fmt(price);
+      $val.classList.remove('err');
+      const t = new Date().toLocaleTimeString();
+      $meta.textContent = `Updated ${t}`;
+      speakPrice(sym, price);
+    } catch (e) {
+      $val.textContent = '—';
+      $meta.innerHTML = `<span class="err">Error: ${e.message}</span>`;
+    }
+  }
+
+  function start() {
+    running = true;
+    $toggle.textContent = 'Stop';
+    $toggle.classList.add('stop');
+    $ticker.disabled = true;
+    $interval.disabled = true;
+    const seconds = parseInt($interval.value, 10);
+    tick(); // immediate first read
+    timer = setInterval(tick, seconds * 1000);
+  }
+
+  function stop() {
+    running = false;
+    $toggle.textContent = 'Start';
+    $toggle.classList.remove('stop');
+    $ticker.disabled = false;
+    $interval.disabled = false;
+    if (timer) { clearInterval(timer); timer = null; }
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+  }
+
+  $toggle.addEventListener('click', () => running ? stop() : start());
+})();
+</script>
+</body>
+</html>

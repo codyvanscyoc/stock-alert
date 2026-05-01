@@ -92,7 +92,7 @@
     <div class="meta" id="meta">Press Start to begin</div>
   </div>
 
-  <div class="muted">Speaks the price at each interval. Keep tab open.</div>
+  <div class="muted">Beeps + speaks at each interval. iPhone: turn silent switch <b>off</b>. Volume up. Keep tab open.</div>
 </div>
 
 <script>
@@ -129,6 +129,32 @@
     return { price };
   }
 
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const C = window.AudioContext || window.webkitAudioContext;
+      if (C) audioCtx = new C();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+
+  function beep({ freq = 880, durMs = 180, gain = 0.25 } = {}) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(gain, t0 + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + durMs / 1000);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + durMs / 1000 + 0.05);
+  }
+
   function speak(text) {
     try {
       window.speechSynthesis.cancel();
@@ -136,6 +162,20 @@
       u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0;
       window.speechSynthesis.speak(u);
     } catch (_) {}
+  }
+
+  // Must be called inside a user-gesture handler (e.g. button click) to
+  // unlock audio + speech on iOS / strict autoplay browsers.
+  function primeAudio() {
+    ensureAudio();
+    try {
+      // Speak a near-silent utterance to unlock TTS for the rest of the session.
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0; u.rate = 1;
+      window.speechSynthesis.speak(u);
+    } catch (_) {}
+    // Audible confirmation beep so the user knows audio is armed.
+    beep({ freq: 660, durMs: 120, gain: 0.15 });
   }
 
   function fmt(n) {
@@ -161,7 +201,8 @@
       $val.classList.remove('err');
       const t = new Date().toLocaleTimeString();
       $meta.textContent = `Updated ${t}`;
-      speakPrice(sym, price);
+      beep();
+      setTimeout(() => speakPrice(sym, price), 220);
     } catch (e) {
       $val.textContent = '—';
       $meta.innerHTML = `<span class="err">Error: ${e.message}</span>`;
@@ -169,6 +210,7 @@
   }
 
   function start() {
+    primeAudio(); // must run inside the click handler stack
     running = true;
     $toggle.textContent = 'Stop';
     $toggle.classList.add('stop');

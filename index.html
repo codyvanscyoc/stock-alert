@@ -81,6 +81,13 @@
     </div>
   </div>
 
+  <label for="voice">Voice</label>
+  <select id="voice">
+    <option value="default" selected>System default</option>
+    <option value="female">Female</option>
+    <option value="male">Male</option>
+  </select>
+
   <label for="apikey">Finnhub API key <a href="https://finnhub.io/register" target="_blank" rel="noopener" style="color:#7aa2ff;text-decoration:none;">(get one free)</a></label>
   <input id="apikey" type="password" placeholder="paste key, saved in this browser" autocomplete="off" spellcheck="false">
 
@@ -99,6 +106,7 @@
 (() => {
   const $ticker = document.getElementById('ticker');
   const $interval = document.getElementById('interval');
+  const $voice = document.getElementById('voice');
   const $apikey = document.getElementById('apikey');
   const $toggle = document.getElementById('toggle');
   const $sym = document.getElementById('sym');
@@ -110,10 +118,32 @@
 
   const KEY_STORAGE = 'stockAlert.finnhubKey';
   const TICKER_STORAGE = 'stockAlert.ticker';
+  const VOICE_STORAGE = 'stockAlert.voice';
   $apikey.value = localStorage.getItem(KEY_STORAGE) || '';
   const savedTicker = localStorage.getItem(TICKER_STORAGE);
   if (savedTicker) $ticker.value = savedTicker;
+  const savedVoice = localStorage.getItem(VOICE_STORAGE);
+  if (savedVoice) $voice.value = savedVoice;
   $apikey.addEventListener('change', () => localStorage.setItem(KEY_STORAGE, $apikey.value.trim()));
+  $voice.addEventListener('change', () => localStorage.setItem(VOICE_STORAGE, $voice.value));
+
+  // Curated name lists across iOS / macOS / Windows / Android / Chrome.
+  const FEMALE_NAMES = ['Samantha','Karen','Moira','Tessa','Veena','Fiona','Susan','Kate','Allison','Ava','Serena','Victoria','Zira','Hazel','Catherine','female'];
+  const MALE_NAMES   = ['Daniel','Alex','Fred','Tom','Aaron','Oliver','Rishi','Lee','Arthur','David','Mark','George','James','male'];
+
+  function pickVoice(pref) {
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (!voices.length) return null;
+    const en = voices.filter(v => /^en[-_]/i.test(v.lang) || v.lang === 'en');
+    const pool = en.length ? en : voices;
+    if (pref === 'default') return null; // let browser pick
+    const wanted = pref === 'female' ? FEMALE_NAMES : MALE_NAMES;
+    for (const name of wanted) {
+      const hit = pool.find(v => v.name.toLowerCase().includes(name.toLowerCase()));
+      if (hit) return hit;
+    }
+    return null;
+  }
 
   async function fetchPrice(sym) {
     const key = $apikey.value.trim();
@@ -160,8 +190,16 @@
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0;
+      const v = pickVoice($voice.value);
+      if (v) { u.voice = v; u.lang = v.lang; }
       window.speechSynthesis.speak(u);
     } catch (_) {}
+  }
+
+  // Voice list loads async — trigger a load so it's ready by Start.
+  if (window.speechSynthesis) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
   }
 
   // Must be called inside a user-gesture handler (e.g. button click) to

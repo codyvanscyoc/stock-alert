@@ -2,275 +2,655 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Stock Price Alert</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0E0F12">
+<title>Tape — audible stock ticker</title>
 <style>
-  :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    background: #0e0f13;
-    color: #e8e8ea;
-    font: 16px/1.4 -apple-system, system-ui, Segoe UI, Roboto, sans-serif;
-    display: grid; place-items: center;
-    padding: 24px;
+  :root{
+    --ink:#0E0F12; --panel:#16181D; --line:#262A33; --line2:#1C1F26;
+    --bone:#E9E6DF; --dim:#7C8492;
+    --up:#5FCE8E; --down:#F0574B; --amber:#F0A63C;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   }
-  .card {
-    width: 100%; max-width: 420px;
-    background: #16181f;
-    border: 1px solid #262934;
-    border-radius: 14px;
-    padding: 22px;
-    box-shadow: 0 10px 30px rgba(0,0,0,.4);
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; background:var(--ink); color:var(--bone); font-family:var(--sans)}
+  body{
+    min-height:100dvh; display:flex; flex-direction:column;
+    padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    -webkit-user-select:none; user-select:none;
   }
-  h1 { font-size: 18px; margin: 0 0 16px; letter-spacing: .3px; }
-  label { display: block; font-size: 12px; color: #98a0b3; margin: 12px 0 6px; }
-  input, select, button {
-    width: 100%;
-    padding: 10px 12px;
-    border-radius: 8px;
-    border: 1px solid #2c3142;
-    background: #0f1117;
-    color: #e8e8ea;
-    font-size: 15px;
+  .lab{font-size:10px; letter-spacing:.18em; text-transform:uppercase; color:var(--dim); font-weight:600}
+
+  /* ---- header ---- */
+  header{display:flex; align-items:center; gap:10px; padding:14px 18px 10px}
+  .wordmark{font-size:11px; letter-spacing:.34em; font-weight:700; color:var(--dim)}
+  .sym{
+    margin-left:auto; display:flex; align-items:center; gap:8px;
   }
-  input:focus, select:focus { outline: 2px solid #4a7dff; border-color: transparent; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  button {
-    margin-top: 16px;
-    cursor: pointer;
-    background: #4a7dff;
-    border-color: #4a7dff;
-    font-weight: 600;
+  #symIn{
+    font-family:var(--mono); font-size:15px; font-weight:600; letter-spacing:.12em;
+    background:var(--panel); border:1px solid var(--line); color:var(--bone);
+    border-radius:7px; padding:7px 10px; width:104px; text-align:center; text-transform:uppercase;
   }
-  button.stop { background: #d6453a; border-color: #d6453a; }
-  button:disabled { opacity: .5; cursor: not-allowed; }
-  .price {
-    margin-top: 18px;
-    padding: 16px;
-    border-radius: 10px;
-    background: #0f1117;
-    border: 1px solid #262934;
-    text-align: center;
+  #symIn:focus{outline:none; border-color:var(--amber)}
+  .dot{width:7px; height:7px; border-radius:50%; background:var(--line); flex:none; transition:background .2s}
+  .dot.on{background:var(--up); box-shadow:0 0 8px var(--up)}
+  .dot.warn{background:var(--amber)}
+  .dot.err{background:var(--down)}
+
+  /* ---- hero: the tape ---- */
+  .hero{position:relative; margin:2px 0 0; border-top:1px solid var(--line2); border-bottom:1px solid var(--line2)}
+  canvas{display:block; width:100%; height:210px}
+  .readout{position:absolute; left:18px; bottom:14px; pointer-events:none}
+  #price{
+    font-family:var(--mono); font-variant-numeric:tabular-nums;
+    font-size:clamp(44px,15vw,72px); line-height:.92; font-weight:600; letter-spacing:-.035em;
+    text-shadow:0 2px 24px rgba(14,15,18,.9);
   }
-  .price .sym { font-size: 13px; color: #98a0b3; letter-spacing: .5px; }
-  .price .val { font-size: 34px; font-weight: 700; margin: 4px 0 2px; }
-  .price .meta { font-size: 12px; color: #98a0b3; }
-  .price .err { color: #ff8b80; font-size: 13px; }
-  .muted { font-size: 12px; color: #6b7385; margin-top: 12px; text-align: center; }
+  #chg{font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:15px; font-weight:600; margin-top:8px; letter-spacing:.01em}
+  .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--dim)}
+  .heroTag{position:absolute; right:14px; top:12px; text-align:right}
+  #note{font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--dim); margin-top:5px; font-weight:600}
+
+  /* ---- controls ---- */
+  main{flex:1; padding:16px 18px 8px; display:flex; flex-direction:column; gap:16px}
+  .row{display:flex; flex-direction:column; gap:7px}
+  .seg{display:flex; gap:6px}
+  .seg button{
+    flex:1; padding:11px 4px; border-radius:8px; border:1px solid var(--line);
+    background:var(--panel); color:var(--dim); font-family:var(--mono);
+    font-size:12px; font-weight:600; letter-spacing:.02em; cursor:pointer; transition:.14s;
+  }
+  .seg button[aria-pressed="true"]{background:#232732; color:var(--bone); border-color:#3A4152}
+  .seg button:active{transform:scale(.97)}
+
+  /* ---- footer / start ---- */
+  footer{padding:10px 18px calc(18px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:10px}
+  #go{
+    width:100%; padding:20px; border-radius:12px; border:none; cursor:pointer;
+    background:var(--bone); color:var(--ink);
+    font-size:13px; font-weight:700; letter-spacing:.22em; text-transform:uppercase;
+    transition:.15s;
+  }
+  #go.live{background:transparent; color:var(--down); border:1px solid var(--down)}
+  #go:active{transform:scale(.985)}
+  #status{font-size:11px; color:var(--dim); text-align:center; min-height:14px; letter-spacing:.04em}
+  #status a{color:var(--amber)}
+
+  /* ---- key panel ---- */
+  details{border-top:1px solid var(--line2); padding-top:14px}
+  summary{list-style:none; cursor:pointer; display:flex; align-items:center; gap:8px}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"+"; margin-left:auto; color:var(--dim); font-family:var(--mono)}
+  details[open] summary::after{content:"–"}
+  .keywrap{display:flex; gap:8px; margin-top:12px}
+  #keyIn{
+    flex:1; font-family:var(--mono); font-size:13px; background:var(--panel);
+    border:1px solid var(--line); color:var(--bone); border-radius:8px; padding:11px 12px;
+  }
+  #keyIn:focus{outline:none; border-color:var(--amber)}
+  .mini{font-size:11px; color:var(--dim); line-height:1.55; margin-top:10px}
+  .mini a{color:var(--amber)}
+  .ghost{
+    padding:11px 14px; border-radius:8px; border:1px solid var(--line); background:var(--panel);
+    color:var(--bone); font-size:11px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; cursor:pointer;
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<div class="card">
-  <h1>Stock Price Alert</h1>
 
-  <div class="row">
-    <div>
-      <label for="ticker">Ticker</label>
-      <input id="ticker" type="text" value="AAPL" autocomplete="off" spellcheck="false">
-    </div>
-    <div>
-      <label for="interval">Interval</label>
-      <select id="interval">
-        <option value="30">30 seconds</option>
-        <option value="60" selected>1 minute</option>
-        <option value="300">5 minutes</option>
-        <option value="900">15 minutes</option>
-      </select>
-    </div>
+<header>
+  <div class="wordmark">TAPE</div>
+  <div class="sym">
+    <span class="dot" id="dot"></span>
+    <input id="symIn" value="AAPL" autocapitalize="characters" autocorrect="off" spellcheck="false" inputmode="text">
   </div>
+</header>
 
-  <label for="voice">Voice</label>
-  <select id="voice">
-    <option value="default" selected>System default</option>
-    <option value="female">Female</option>
-    <option value="male">Male</option>
-  </select>
-
-  <label for="apikey">Finnhub API key <a href="https://finnhub.io/register" target="_blank" rel="noopener" style="color:#7aa2ff;text-decoration:none;">(get one free)</a></label>
-  <input id="apikey" type="password" placeholder="paste key, saved in this browser" autocomplete="off" spellcheck="false">
-
-  <button id="toggle">Start</button>
-
-  <div class="price">
-    <div class="sym" id="sym">—</div>
-    <div class="val" id="val">—</div>
-    <div class="meta" id="meta">Press Start to begin</div>
+<div class="hero">
+  <canvas id="tape"></canvas>
+  <div class="heroTag">
+    <div class="lab" id="refLab">vs prev close</div>
+    <div id="note">idle</div>
   </div>
-
-  <div class="muted">Beeps + speaks at each interval. iPhone: turn silent switch <b>off</b>. Volume up. Keep tab open.</div>
+  <div class="readout">
+    <div id="price">—.—</div>
+    <div id="chg" class="flat">waiting for data</div>
+  </div>
 </div>
 
+<main>
+  <div class="row">
+    <div class="lab">Blip every</div>
+    <div class="seg" id="blipSeg"></div>
+  </div>
+  <div class="row">
+    <div class="lab">Speak price every</div>
+    <div class="seg" id="speakSeg"></div>
+  </div>
+  <div class="row">
+    <div class="lab">Full pitch range</div>
+    <div class="seg" id="rangeSeg"></div>
+  </div>
+  <div class="row">
+    <div class="lab">Measure change from</div>
+    <div class="seg" id="refSeg"></div>
+  </div>
+  <div class="row">
+    <div class="lab">Voice</div>
+    <div class="seg" id="voiceSeg"></div>
+  </div>
+
+  <details>
+    <summary><span class="lab">Finnhub API key</span></summary>
+    <div class="keywrap">
+      <input id="keyIn" type="password" placeholder="paste key" autocomplete="off" spellcheck="false">
+      <button class="ghost" id="testBtn">Test</button>
+    </div>
+    <div class="mini">
+      Free key at <a href="https://finnhub.io/register" target="_blank" rel="noopener">finnhub.io</a> — real-time US stocks, 60 calls/min. Stored on this device only.
+    </div>
+  </details>
+</main>
+
+<footer>
+  <div id="status"></div>
+  <button id="go">Start listening</button>
+</footer>
+
 <script>
-(() => {
-  const $ticker = document.getElementById('ticker');
-  const $interval = document.getElementById('interval');
-  const $voice = document.getElementById('voice');
-  const $apikey = document.getElementById('apikey');
-  const $toggle = document.getElementById('toggle');
-  const $sym = document.getElementById('sym');
-  const $val = document.getElementById('val');
-  const $meta = document.getElementById('meta');
+"use strict";
 
-  let timer = null;
-  let running = false;
+/* ============================ storage ============================ */
+const store = {
+  async get(k){
+    try{
+      if(window.storage){ const r = await window.storage.get(k); return r ? r.value : null; }
+      return localStorage.getItem(k);
+    }catch(e){ return null; }
+  },
+  async set(k,v){
+    try{
+      if(window.storage){ await window.storage.set(k, String(v)); return; }
+      localStorage.setItem(k, String(v));
+    }catch(e){}
+  }
+};
 
-  const KEY_STORAGE = 'stockAlert.finnhubKey';
-  const TICKER_STORAGE = 'stockAlert.ticker';
-  const VOICE_STORAGE = 'stockAlert.voice';
-  $apikey.value = localStorage.getItem(KEY_STORAGE) || '';
-  const savedTicker = localStorage.getItem(TICKER_STORAGE);
-  if (savedTicker) $ticker.value = savedTicker;
-  const savedVoice = localStorage.getItem(VOICE_STORAGE);
-  if (savedVoice) $voice.value = savedVoice;
-  $apikey.addEventListener('change', () => localStorage.setItem(KEY_STORAGE, $apikey.value.trim()));
-  $voice.addEventListener('change', () => localStorage.setItem(VOICE_STORAGE, $voice.value));
+/* ============================ state ============================ */
+const S = {
+  symbol:"AAPL", key:"",
+  blip:2,          // seconds, 0 = off
+  speak:60,        // seconds, 0 = off
+  range:1.0,       // % that maps to the top/bottom of the pitch range
+  ref:"pc",        // "pc" = previous close, "start" = price when started
+  voice:"default", // "default" | "female" | "male"
+  price:null, prevClose:null, startPrice:null,
+  lastQuoteAt:0, running:false, err:null
+};
 
-  // Curated name lists across iOS / macOS / Windows / Android / Chrome.
-  const FEMALE_NAMES = ['Samantha','Karen','Moira','Tessa','Veena','Fiona','Susan','Kate','Allison','Ava','Serena','Victoria','Zira','Hazel','Catherine','female'];
-  const MALE_NAMES   = ['Daniel','Alex','Fred','Tom','Aaron','Oliver','Rishi','Lee','Arthur','David','Mark','George','James','male'];
+const POLL = 5;            // seconds between quote requests
+const SEMI_SPAN = 19;      // semitones from centre to the edge of the range
+const BASE_HZ = 261.63;    // C4 sits at 0.00%
+const PENT = [0,2,4,7,9];  // major pentatonic — keeps steps easy to hear
 
-  function pickVoice(pref) {
-    const voices = window.speechSynthesis.getVoices() || [];
-    if (!voices.length) return null;
-    const en = voices.filter(v => /^en[-_]/i.test(v.lang) || v.lang === 'en');
-    const pool = en.length ? en : voices;
-    if (pref === 'default') return null; // let browser pick
-    const wanted = pref === 'female' ? FEMALE_NAMES : MALE_NAMES;
-    for (const name of wanted) {
-      const hit = pool.find(v => v.name.toLowerCase().includes(name.toLowerCase()));
-      if (hit) return hit;
+/* ============================ audio ============================ */
+let ctx=null, master=null, keepEl=null, clockNode=null, clockTimer=null;
+let nextBlip=0, nextSpeak=0, nextPoll=0;
+
+function silentWavURL(sec=2, rate=8000){
+  const n = rate*sec, buf = new ArrayBuffer(44+n*2), v = new DataView(buf);
+  const w=(o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i, s.charCodeAt(i)); };
+  w(0,"RIFF"); v.setUint32(4,36+n*2,true); w(8,"WAVEfmt "); v.setUint32(16,16,true);
+  v.setUint16(20,1,true); v.setUint16(22,1,true); v.setUint32(24,rate,true);
+  v.setUint32(28,rate*2,true); v.setUint16(32,2,true); v.setUint16(34,16,true);
+  w(36,"data"); v.setUint32(40,n*2,true);
+  return URL.createObjectURL(new Blob([buf],{type:"audio/wav"}));
+}
+
+const CLOCK_SRC = `
+class Clock extends AudioWorkletProcessor{
+  constructor(){ super(); this.n=0; this.step=sampleRate/10; }
+  process(){ this.n+=128; if(this.n>=this.step){ this.n=0; this.port.postMessage(currentTime); } return true; }
+}
+registerProcessor('clock', Clock);
+`;
+
+async function startAudio(){
+  ctx = new (window.AudioContext||window.webkitAudioContext)({latencyHint:"playback"});
+  await ctx.resume();
+
+  master = ctx.createGain();
+  master.gain.value = 0.85;
+  master.connect(ctx.destination);
+
+  // Near-silent carrier — keeps the audio graph (and therefore the page) alive.
+  const carrier = ctx.createOscillator(), cg = ctx.createGain();
+  carrier.frequency.value = 40; cg.gain.value = 0.0006;
+  carrier.connect(cg); cg.connect(ctx.destination); carrier.start();
+
+  // Silent looping media element — this is what makes iOS keep us running
+  // with the screen locked, and what puts us on the lock screen.
+  if(!keepEl){
+    keepEl = new Audio(silentWavURL(2));
+    keepEl.loop = true;
+    keepEl.setAttribute("playsinline","");
+  }
+  try{ await keepEl.play(); }catch(e){}
+
+  if("mediaSession" in navigator){
+    navigator.mediaSession.playbackState = "playing";
+    try{
+      navigator.mediaSession.setActionHandler("play", ()=>{});
+      navigator.mediaSession.setActionHandler("pause", ()=>stop());
+    }catch(e){}
+  }
+
+  // Clock that runs on the audio thread, so background tab throttling can't stall it.
+  try{
+    const url = URL.createObjectURL(new Blob([CLOCK_SRC],{type:"application/javascript"}));
+    await ctx.audioWorklet.addModule(url);
+    clockNode = new AudioWorkletNode(ctx,"clock");
+    const sink = ctx.createGain(); sink.gain.value = 0;
+    clockNode.connect(sink); sink.connect(ctx.destination);
+    clockNode.port.onmessage = tick;
+  }catch(e){
+    clockTimer = setInterval(tick, 100); // fallback: less reliable in background
+  }
+}
+
+function stopAudio(){
+  if(clockNode){ clockNode.port.onmessage=null; try{clockNode.disconnect()}catch(e){} clockNode=null; }
+  if(clockTimer){ clearInterval(clockTimer); clockTimer=null; }
+  if(keepEl){ keepEl.pause(); }
+  if("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+  if(ctx){ ctx.close(); ctx=null; }
+}
+
+/* ---- the blip: short tongue-drum style hit ---- */
+function blip(t, hz, pegged){
+  const o1=ctx.createOscillator(), o2=ctx.createOscillator(), o3=ctx.createOscillator();
+  const g1=ctx.createGain(), g2=ctx.createGain(), g3=ctx.createGain();
+  const lp=ctx.createBiquadFilter();
+  lp.type="lowpass"; lp.frequency.value = Math.min(7000, hz*9); lp.Q.value=0.6;
+
+  o1.type="sine";
+  o1.frequency.setValueAtTime(hz*1.035, t);
+  o1.frequency.exponentialRampToValueAtTime(hz, t+0.055);
+  o2.type="sine"; o2.frequency.setValueAtTime(hz*2.01, t);
+  o3.type="sine"; o3.frequency.setValueAtTime(hz*3.02, t);
+
+  g1.gain.setValueAtTime(0.0001,t); g1.gain.exponentialRampToValueAtTime(0.55,t+0.005);
+  g1.gain.exponentialRampToValueAtTime(0.0001,t+0.42);
+  g2.gain.setValueAtTime(0.0001,t); g2.gain.exponentialRampToValueAtTime(0.14,t+0.004);
+  g2.gain.exponentialRampToValueAtTime(0.0001,t+0.2);
+  g3.gain.setValueAtTime(0.0001,t); g3.gain.exponentialRampToValueAtTime(0.05,t+0.003);
+  g3.gain.exponentialRampToValueAtTime(0.0001,t+0.11);
+
+  o1.connect(g1); o2.connect(g2); o3.connect(g3);
+  g1.connect(lp); g2.connect(lp); g3.connect(lp); lp.connect(master);
+  [o1,o2,o3].forEach(o=>{ o.start(t); o.stop(t+0.5); });
+
+  // pegged = move is bigger than the selected range; add a grace note so you know
+  if(pegged){
+    const o=ctx.createOscillator(), g=ctx.createGain();
+    o.type="sine"; o.frequency.value = hz*2;
+    g.gain.setValueAtTime(0.0001,t+0.13); g.gain.exponentialRampToValueAtTime(0.18,t+0.135);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.30);
+    o.connect(g); g.connect(master); o.start(t+0.12); o.stop(t+0.35);
+  }
+}
+
+function pitchFor(pct){
+  const norm = Math.max(-1, Math.min(1, pct / S.range));
+  let semis = Math.round(norm * SEMI_SPAN);
+  const oct = Math.floor(semis/12), rem = ((semis%12)+12)%12;
+  const near = PENT.reduce((a,b)=> Math.abs(b-rem)<Math.abs(a-rem)?b:a);
+  semis = oct*12 + near;
+  return { hz: BASE_HZ*Math.pow(2, semis/12), norm, pegged: Math.abs(pct) > S.range*1.02 };
+}
+
+/* ---- speech ---- */
+const FEMALE = ["Samantha","Karen","Moira","Tessa","Veena","Fiona","Susan","Kate","Allison","Ava","Serena","Victoria","Zira","Hazel","Catherine","female"];
+const MALE   = ["Daniel","Alex","Fred","Tom","Aaron","Oliver","Rishi","Lee","Arthur","David","Mark","George","James","male"];
+
+function pickVoice(){
+  if(S.voice==="default" || !("speechSynthesis" in window)) return null;
+  const all = speechSynthesis.getVoices() || [];
+  if(!all.length) return null;
+  const en = all.filter(v=> /^en[-_]/i.test(v.lang) || v.lang==="en");
+  const pool = en.length ? en : all;
+  const want = S.voice==="female" ? FEMALE : MALE;
+  for(const n of want){
+    const hit = pool.find(v=> v.name.toLowerCase().includes(n.toLowerCase()));
+    if(hit) return hit;
+  }
+  return null;
+}
+
+function say(text){
+  if(!("speechSynthesis" in window)) return;
+  try{
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.98; u.volume = 1;
+    const v = pickVoice();
+    if(v){ u.voice = v; u.lang = v.lang; }
+    u.onend = ()=>{ if(ctx && ctx.state==="suspended") ctx.resume(); };
+    speechSynthesis.speak(u);
+  }catch(e){}
+}
+
+function spellSymbol(s){ return s.split("").join(" "); }
+
+function speakNow(){
+  if(S.price==null){ say("No price yet"); return; }
+  const pct = changePct();
+  const dollars = Math.floor(S.price);
+  const cents = Math.round((S.price - dollars)*100);
+  const money = `${dollars} dollar${dollars===1?"":"s"}` + (cents ? ` and ${cents} cent${cents===1?"":"s"}` : "");
+  const move = Math.abs(pct) < 0.005 ? "flat"
+             : `${pct>0 ? "up" : "down"} ${Math.abs(pct).toFixed(2)} percent`;
+  say(`${spellSymbol(S.symbol)} is ${money}, ${move}.`);
+}
+
+/* ============================ data ============================ */
+function refPrice(){
+  if(S.ref==="start" && S.startPrice!=null) return S.startPrice;
+  return S.prevClose;
+}
+function changePct(){
+  const r = refPrice();
+  if(S.price==null || !r) return 0;
+  return (S.price - r) / r * 100;
+}
+
+async function poll(){
+  if(!S.key){ S.err="Add a Finnhub key to get prices"; paint(); return; }
+  try{
+    const r = await fetch(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(S.symbol)}&token=${encodeURIComponent(S.key)}`);
+    if(r.status===401 || r.status===403){ S.err="Key rejected"; paint(); return; }
+    if(r.status===429){ S.err="Rate limited — slowing down"; paint(); return; }
+    if(!r.ok){ S.err="Quote failed ("+r.status+")"; paint(); return; }
+    const q = await r.json();
+    if(typeof q.c !== "number" || q.c === 0){ S.err="No data for "+S.symbol; paint(); return; }
+    S.err = null;
+    S.price = q.c;
+    S.prevClose = q.pc || q.c;
+    S.lastQuoteAt = (q.t||0)*1000;
+    if(S.startPrice==null) S.startPrice = q.c;
+    updateLockScreen();
+    paint();
+  }catch(e){
+    S.err = "Offline";
+    paint();
+  }
+}
+
+function updateLockScreen(){
+  if(!("mediaSession" in navigator) || S.price==null) return;
+  const pct = changePct();
+  const sign = pct>=0 ? "+" : "";
+  try{
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: `${S.symbol}  ${S.price.toFixed(2)}`,
+      artist: `${sign}${pct.toFixed(2)}%`,
+      album: "Tape"
+    });
+  }catch(e){}
+}
+
+/* ============================ scheduler ============================ */
+const history = []; // {norm, pct, at}
+let needsDraw = true;
+
+function tick(){
+  if(!S.running || !ctx) return;
+  const now = ctx.currentTime;
+
+  if(now >= nextPoll){
+    poll();
+    nextPoll = now + POLL;
+  }
+
+  if(S.blip > 0 && now >= nextBlip){
+    if(S.price != null){
+      const pct = changePct();
+      const p = pitchFor(pct);
+      blip(Math.max(now+0.02, nextBlip), p.hz, p.pegged);
+      history.push({norm:p.norm, pct, at:Date.now()});
+      if(history.length > 240) history.shift();
+      needsDraw = true;
     }
-    return null;
+    nextBlip += S.blip;
+    if(nextBlip < now) nextBlip = now + S.blip;
   }
 
-  async function fetchPrice(sym) {
-    const key = $apikey.value.trim();
-    if (!key) throw new Error('Add a Finnhub API key above');
-    const url = `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(sym)}&token=${encodeURIComponent(key)}`;
-    const r = await fetch(url, { cache: 'no-store' });
-    if (r.status === 401 || r.status === 403) throw new Error('Bad API key');
-    if (r.status === 429) throw new Error('Rate limited — slow down');
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    const price = j?.c;
-    if (typeof price !== 'number' || price === 0) throw new Error('Symbol not found');
-    return { price };
+  if(S.speak > 0 && now >= nextSpeak){
+    speakNow();
+    nextSpeak += S.speak;
+    if(nextSpeak < now) nextSpeak = now + S.speak;
   }
+}
 
-  let audioCtx = null;
-  function ensureAudio() {
-    if (!audioCtx) {
-      const C = window.AudioContext || window.webkitAudioContext;
-      if (C) audioCtx = new C();
+/* ============================ start / stop ============================ */
+async function start(){
+  S.symbol = (symIn.value||"AAPL").trim().toUpperCase();
+  symIn.value = S.symbol;
+  S.startPrice = null;
+  history.length = 0;
+  save();
+
+  try{ await startAudio(); }
+  catch(e){ setStatus("Audio wouldn't start — tap Start again"); return; }
+
+  S.running = true;
+  const now = ctx.currentTime;
+  nextPoll  = now;
+  nextBlip  = now + 1.2;
+  nextSpeak = now + 2.5;
+
+  go.textContent = "Stop";
+  go.classList.add("live");
+  setStatus("Running. Lock the screen — audio keeps going.");
+  paint();
+}
+
+function stop(){
+  S.running = false;
+  stopAudio();
+  try{ speechSynthesis.cancel(); }catch(e){}
+  go.textContent = "Start listening";
+  go.classList.remove("live");
+  setStatus("Stopped.");
+  paint();
+}
+
+/* ============================ UI ============================ */
+const $ = id => document.getElementById(id);
+const symIn=$("symIn"), keyIn=$("keyIn"), go=$("go"), dot=$("dot");
+const priceEl=$("price"), chgEl=$("chg"), noteEl=$("note"), refLab=$("refLab"), statusEl=$("status");
+const cvs=$("tape"), g=cvs.getContext("2d");
+
+function setStatus(t){ statusEl.textContent = t; }
+
+function segment(host, opts, get, set){
+  host.innerHTML = "";
+  opts.forEach(o=>{
+    const b = document.createElement("button");
+    b.textContent = o.label;
+    b.onclick = ()=>{ set(o.value); save(); renderSegs(); resync(); };
+    host.appendChild(b);
+  });
+  host._opts = opts; host._get = get;
+}
+function renderSegs(){
+  [["blipSeg"],["speakSeg"],["rangeSeg"],["refSeg"],["voiceSeg"]].forEach(([id])=>{
+    const host = $(id);
+    [...host.children].forEach((b,i)=>{
+      b.setAttribute("aria-pressed", String(host._opts[i].value === host._get()));
+    });
+  });
+  refLab.textContent = S.ref==="pc" ? "vs prev close" : "vs session start";
+}
+function resync(){
+  if(!S.running || !ctx) return;
+  const now = ctx.currentTime;
+  nextBlip = now + Math.min(S.blip||1, 1);
+  nextSpeak = now + (S.speak||1);
+}
+
+segment($("blipSeg"),
+  [{label:"1s",value:1},{label:"2s",value:2},{label:"5s",value:5},{label:"10s",value:10},{label:"off",value:0}],
+  ()=>S.blip, v=>S.blip=v);
+segment($("speakSeg"),
+  [{label:"30s",value:30},{label:"1m",value:60},{label:"5m",value:300},{label:"15m",value:900},{label:"off",value:0}],
+  ()=>S.speak, v=>S.speak=v);
+segment($("rangeSeg"),
+  [{label:"±0.25%",value:0.25},{label:"±0.5%",value:0.5},{label:"±1%",value:1},{label:"±2%",value:2},{label:"±5%",value:5}],
+  ()=>S.range, v=>S.range=v);
+segment($("refSeg"),
+  [{label:"prev close",value:"pc"},{label:"session start",value:"start"}],
+  ()=>S.ref, v=>S.ref=v);
+segment($("voiceSeg"),
+  [{label:"system",value:"default"},{label:"female",value:"female"},{label:"male",value:"male"}],
+  ()=>S.voice, v=>S.voice=v);
+
+if("speechSynthesis" in window){
+  speechSynthesis.getVoices();
+  speechSynthesis.onvoiceschanged = ()=> speechSynthesis.getVoices();
+}
+
+function paint(){
+  if(S.price!=null){
+    priceEl.textContent = S.price.toFixed(2);
+    const pct = changePct(), r = refPrice(), d = r ? S.price-r : 0;
+    const cls = pct>0.005 ? "up" : pct<-0.005 ? "down" : "flat";
+    chgEl.className = cls;
+    chgEl.textContent = `${d>=0?"+":""}${d.toFixed(2)}   ${pct>=0?"+":""}${pct.toFixed(2)}%`;
+  }
+  if(S.err){
+    dot.className = "dot err";
+    noteEl.textContent = S.err;
+  }else if(S.running){
+    dot.className = "dot on";
+    const stale = S.lastQuoteAt && (Date.now()-S.lastQuoteAt > 15*60*1000);
+    noteEl.textContent = stale ? "market closed" : "live";
+    if(stale) dot.className = "dot warn";
+  }else{
+    dot.className = "dot";
+    noteEl.textContent = "idle";
+  }
+  updateLockScreen();
+  needsDraw = true;
+}
+
+/* ---- the tape drawing ---- */
+function sizeCanvas(){
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  const w = cvs.clientWidth, h = cvs.clientHeight;
+  cvs.width = w*dpr; cvs.height = h*dpr;
+  g.setTransform(dpr,0,0,dpr,0,0);
+  needsDraw = true;
+}
+
+function draw(){
+  if(needsDraw){
+    needsDraw = false;
+    const w = cvs.clientWidth, h = cvs.clientHeight;
+    const mid = h/2, amp = h/2 - 16;
+    g.clearRect(0,0,w,h);
+
+    // graph rules
+    g.strokeStyle = "#1C1F26"; g.lineWidth = 1;
+    for(let f=-1; f<=1; f+=0.5){
+      if(f===0) continue;
+      const y = Math.round(mid - f*amp)+0.5;
+      g.beginPath(); g.moveTo(0,y); g.lineTo(w,y); g.stroke();
     }
-    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-    return audioCtx;
-  }
+    // zero line
+    g.strokeStyle = "#39404F"; g.setLineDash([3,5]);
+    g.beginPath(); g.moveTo(0, Math.round(mid)+0.5); g.lineTo(w, Math.round(mid)+0.5); g.stroke();
+    g.setLineDash([]);
 
-  function beep({ freq = 880, durMs = 180, gain = 0.25 } = {}) {
-    const ctx = ensureAudio();
-    if (!ctx) return;
-    const t0 = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = freq;
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(gain, t0 + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + durMs / 1000);
-    osc.connect(g).connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + durMs / 1000 + 0.05);
-  }
-
-  function speak(text) {
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0;
-      const v = pickVoice($voice.value);
-      if (v) { u.voice = v; u.lang = v.lang; }
-      window.speechSynthesis.speak(u);
-    } catch (_) {}
-  }
-
-  // Voice list loads async — trigger a load so it's ready by Start.
-  if (window.speechSynthesis) {
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
-  }
-
-  // Must be called inside a user-gesture handler (e.g. button click) to
-  // unlock audio + speech on iOS / strict autoplay browsers.
-  function primeAudio() {
-    ensureAudio();
-    try {
-      // Speak a near-silent utterance to unlock TTS for the rest of the session.
-      const u = new SpeechSynthesisUtterance(' ');
-      u.volume = 0; u.rate = 1;
-      window.speechSynthesis.speak(u);
-    } catch (_) {}
-    // Audible confirmation beep so the user knows audio is armed.
-    beep({ freq: 660, durMs: 120, gain: 0.15 });
-  }
-
-  function fmt(n) {
-    return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
-
-  function speakPrice(sym, price) {
-    const dollars = Math.floor(price);
-    const cents = Math.round((price - dollars) * 100);
-    const letters = sym.toUpperCase().split('').join(' ');
-    const centsPart = cents === 0 ? '' : ` and ${cents} cent${cents === 1 ? '' : 's'}`;
-    speak(`${letters} is ${dollars} dollar${dollars === 1 ? '' : 's'}${centsPart}`);
-  }
-
-  async function tick() {
-    const sym = $ticker.value.trim().toUpperCase();
-    if (!sym) return;
-    localStorage.setItem(TICKER_STORAGE, sym);
-    $sym.textContent = sym;
-    try {
-      const { price } = await fetchPrice(sym);
-      $val.textContent = '$' + fmt(price);
-      $val.classList.remove('err');
-      const t = new Date().toLocaleTimeString();
-      $meta.textContent = `Updated ${t}`;
-      beep();
-      setTimeout(() => speakPrice(sym, price), 220);
-    } catch (e) {
-      $val.textContent = '—';
-      $meta.innerHTML = `<span class="err">Error: ${e.message}</span>`;
+    // dots, newest at the right
+    const n = history.length, step = 9, count = Math.min(n, Math.floor((w-24)/step));
+    for(let i=0;i<count;i++){
+      const item = history[n-1-i];
+      const x = w - 22 - i*step;
+      const y = mid - item.norm*amp;
+      const age = i/Math.max(count,1);
+      const fresh = i===0;
+      g.globalAlpha = fresh ? 1 : 0.72*(1-age)+0.08;
+      g.fillStyle = item.pct > 0.005 ? "#5FCE8E" : item.pct < -0.005 ? "#F0574B" : "#7C8492";
+      g.beginPath(); g.arc(x, y, fresh?4.5:2.6, 0, 6.2832); g.fill();
+      if(fresh){
+        g.globalAlpha = 0.28;
+        g.beginPath(); g.arc(x, y, 11, 0, 6.2832); g.fill();
+      }
     }
+    g.globalAlpha = 1;
   }
+  requestAnimationFrame(draw);
+}
 
-  function start() {
-    primeAudio(); // must run inside the click handler stack
-    running = true;
-    $toggle.textContent = 'Stop';
-    $toggle.classList.add('stop');
-    $ticker.disabled = true;
-    $interval.disabled = true;
-    const seconds = parseInt($interval.value, 10);
-    tick(); // immediate first read
-    timer = setInterval(tick, seconds * 1000);
+/* ============================ persistence ============================ */
+const TEXT_KEYS = ["symbol","key","ref","voice"];
+const ALL_KEYS  = ["symbol","key","blip","speak","range","ref","voice"];
+
+async function load(){
+  // carry over anything saved by the old Stock Price Alert build
+  try{
+    const oldKey = localStorage.getItem("stockAlert.finnhubKey");
+    const oldSym = localStorage.getItem("stockAlert.ticker");
+    const oldVoice = localStorage.getItem("stockAlert.voice");
+    if(oldKey) S.key = oldKey;
+    if(oldSym) S.symbol = oldSym;
+    if(oldVoice) S.voice = oldVoice;
+  }catch(e){}
+
+  for(const k of ALL_KEYS){
+    const v = await store.get("tape:"+k);
+    if(v==null) continue;
+    S[k] = TEXT_KEYS.includes(k) ? v : parseFloat(v);
   }
+  symIn.value = S.symbol; keyIn.value = S.key;
+  renderSegs(); paint();
+}
+function save(){
+  ALL_KEYS.forEach(k=> store.set("tape:"+k, S[k]));
+}
 
-  function stop() {
-    running = false;
-    $toggle.textContent = 'Start';
-    $toggle.classList.remove('stop');
-    $ticker.disabled = false;
-    $interval.disabled = false;
-    if (timer) { clearInterval(timer); timer = null; }
-    try { window.speechSynthesis.cancel(); } catch (_) {}
-  }
+/* ============================ wiring ============================ */
+go.onclick = ()=> S.running ? stop() : start();
+symIn.onchange = ()=>{
+  S.symbol = symIn.value.trim().toUpperCase(); symIn.value = S.symbol;
+  S.prevClose = null; S.price = null; S.startPrice = null; history.length = 0;
+  save();
+  if(S.running && ctx) nextPoll = ctx.currentTime;
+  paint();
+};
+keyIn.onchange = ()=>{ S.key = keyIn.value.trim(); save(); };
+$("testBtn").onclick = async ()=>{
+  S.key = keyIn.value.trim(); S.symbol = symIn.value.trim().toUpperCase(); save();
+  setStatus("Checking…");
+  await poll();
+  setStatus(S.err ? S.err : `${S.symbol} ${S.price.toFixed(2)} — key works`);
+};
 
-  $toggle.addEventListener('click', () => running ? stop() : start());
-})();
+window.addEventListener("resize", sizeCanvas);
+document.addEventListener("visibilitychange", ()=>{
+  if(!document.hidden && ctx && ctx.state==="suspended") ctx.resume();
+});
+
+sizeCanvas();
+requestAnimationFrame(draw);
+load();
+setStatus("Add your key, pick a symbol, hit start.");
 </script>
 </body>
 </html>
